@@ -1,8 +1,8 @@
 secrets:
   mainzelliste.docker.conf:
     file: mainzelliste.docker.conf
-    #mainzelliste-gui.docker.conf:
-    #file: ./configs/mainzelliste-ui-config.json
+#  mainzelliste-gui.docker.conf:
+#    file: ./configs/mainzelliste-ui-config.json
 volumes:
   mainzellisteDB:
   mainzellisteConsentScans:
@@ -24,6 +24,8 @@ services:
       ML_UI_MAIN_ID_TYPE: pid
       ML_UI_SHOW_ALL_IDS: false
       ML_UI_DEBUG_MODE: false
+#    secrets:
+#      - mainzelliste-gui.docker.conf
     depends_on:
       - mainzelliste
   mainzelliste:
@@ -61,7 +63,7 @@ services:
     volumes:
       - mainzellisteDB:/var/lib/postgresql/data
   keycloak:
-    image: quay.io/keycloak/keycloak:26.4
+    image: quay.io/keycloak/keycloak:26.8
     command: ["start --import-realm"]
     ports:
       - "8082:8080"
@@ -72,20 +74,34 @@ services:
       KC_DB_URL: jdbc:postgresql://keycloak-db/${KC_DB_NAME}
       KC_DB_USERNAME: ${KC_DB_USER}
       KC_DB_PASSWORD: ${KC_DB_PASS}
+      # enable HTTP listener if your application runs behind a reverse proxy (TLS termination proxy)
+      KC_HTTP_ENABLED: true
+      # The proxy headers that should be accepted by the server.
       KC_PROXY_HEADERS: xforwarded
       KC_HOSTNAME: https://${HOST}/keycloak
-      KC_HTTP_ENABLED: true
       KC_HTTP_RELATIVE_PATH: /keycloak
     volumes:
       - ./resources/keycloak/themes/mainzelliste.jar:/opt/keycloak/providers/mainzelliste.jar
       - ./resources/keycloak/import/:/opt/keycloak/data/import/
   keycloak-db:
-    image: postgres:13-alpine
-    env_file:
-      - .env
+    # For major version upgrade please execute the following steps :
+    # 1. Make a backup of the db. So make sure, that the old DB service is running, then run this command:
+    #      `docker compose exec keycloak-db pg_dumpall -U {postgres_user} > dump`
+    # 2. Shutdown the DB service: `docker compose down keycloak-db`
+    # 4. Upgrade the DB version in docker-compose.yml file. Just change the tag to the latest images e.g. 16-alpine
+    # 5. Add a new docker volume e.g  "mainzellisteDB-16:/var/lib/postgresql/data" and keep the old volume as backup in case something goes wrong.
+    # 6. (Optional) add the following environment variables POSTGRES_HOST_AUTH_METHOD=md5 and POSTGRES_INITDB_ARGS=--auth-host=md5
+    #    to your docker-compose.override.yml file only if your previously used password-based authentications method is md5,
+    #    and you are upgrading the DB from a version prior to 14.x to a new version greater than or equal to 14.x
+    # 7. Run db docker compose service and init an empty DB. `docker-compose up keycloak-db db`
+    # 8. Now run the import command
+    #    `cat dump.sql | docker compose exec -T keycloak-db psql -U {postgres_user} -d {postgres_database}`
+    image: postgres:16-alpine
     environment:
       POSTGRES_DB: ${KC_DB_NAME}
       POSTGRES_USER: ${KC_DB_USER}
       POSTGRES_PASSWORD: ${KC_DB_PASS}
+    env_file:
+      - .env
     volumes:
       - keycloakDB:/var/lib/postgresql/data
